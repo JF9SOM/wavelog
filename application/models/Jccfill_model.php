@@ -10,8 +10,9 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *
  * Only empty fields are written, and upload status columns are left alone
  * on purpose so that nothing is re-uploaded. Every change goes to jcc_fill_log.
- * Portable calls (with a slash) are never filled: neither an earlier QSO nor
- * the licence database says where they were operating.
+ * Portable calls (with a slash) never get a number or a licensed address:
+ * neither an earlier QSO nor the licence database says where they were
+ * operating. Their QTH is only filled from a number already entered.
  */
 class Jccfill_model extends CI_Model {
 
@@ -25,11 +26,11 @@ class Jccfill_model extends CI_Model {
 	const ACTIVE = 1;
 	const STAGED = 2;
 
-	private function japanese_qsos($where) {
+	private function japanese_qsos($where, $portable = false) {
 		return $this->db->query("SELECT q.COL_PRIMARY_KEY id, UPPER(q.COL_CALL) callsign, q.COL_CNTY cnty, s.user_id
 			FROM " . $this->config->item('table_name') . " q
 			JOIN station_profile s ON s.station_id = q.station_id
-			WHERE q.COL_DXCC = 339 AND q.COL_CALL NOT LIKE '%/%' AND " . $where)->result();
+			WHERE q.COL_DXCC = 339" . ($portable ? "" : " AND q.COL_CALL NOT LIKE '%/%'") . " AND " . $where)->result();
 	}
 
 	/** @return array ['cnty' => QSOs given a number, 'qth' => QSOs given a QTH] */
@@ -55,16 +56,39 @@ class Jccfill_model extends CI_Model {
 			}
 		}
 
-		// QSOs which have a number already but no QTH
-		$pending = $this->japanese_qsos("IFNULL(q.COL_CNTY, '') <> '' AND IFNULL(q.COL_QTH, '') = ''");
-		$directory = $this->lookup(array_column($pending, 'callsign'));
+		// QSOs which have a number already but no QTH, portable calls included
+		$this->load->library('jacounty');
+		$pending = $this->japanese_qsos("IFNULL(q.COL_CNTY, '') <> '' AND IFNULL(q.COL_QTH, '') = ''", true);
+		$listed = $this->listed(array_column($pending, 'callsign'));
 		foreach ($pending as $qso) {
-			$entry = $directory[$qso->callsign] ?? null;
-			if ($entry !== null && $entry['qth'] !== '' && $this->compatible(trim($qso->cnty), $entry['cnty'])) {
-				$this->add($done, $this->fill_qso($qso->id, $entry['state'], '', $entry['qth'], 'mic'));
+			$cnty = trim($qso->cnty);
+			// A portable call was not at its licensed address
+			$rows = strpos($qso->callsign, '/') === false ? ($listed[$qso->callsign] ?? array()) : array();
+			$qth = $this->listed_address($cnty, $rows);
+			$source = 'mic';
+			if ($qth === '') {
+				$qth = $this->jacounty->name_of($cnty);
+				$source = 'number';
+			}
+			if ($qth !== '') {
+				$this->add($done, $this->fill_qso($qso->id, substr($cnty, 0, 2), '', $qth, $source));
 			}
 		}
 		return $done;
+	}
+
+	/* The one licensed address of a call which lies at the logged number, or '' */
+	private function listed_address($cnty, $rows) {
+		$exact = $wards = array();
+		foreach ($rows as $row) {
+			if ($row->cnty === $cnty) {
+				$exact[$row->location] = true;
+			} elseif ($this->compatible($cnty, $row->cnty)) {
+				$wards[$row->location] = true;
+			}
+		}
+		$places = empty($exact) ? $wards : $exact;
+		return count($places) === 1 ? (string) array_key_first($places) : '';
 	}
 
 	private function add(&$done, $result) {
@@ -152,6 +176,28 @@ class Jccfill_model extends CI_Model {
 	 * @return array callsign => ['state', 'cnty', 'qth' ('' if there are several places)]
 	 */
 	public function lookup($calls) {
+		$result = array();
+		foreach ($this->listed($calls) as $callsign => $rows) {
+			$codes = $states = $places = array();
+			foreach ($rows as $row) {
+				$codes[$row->cnty] = true;
+				$states[$row->state] = true;
+				$places[$row->location] = true;
+			}
+			if (count($codes) !== 1 || count($states) !== 1 || (string) array_key_first($codes) === '') {
+				continue;
+			}
+			$result[$callsign] = array(
+				'state' => str_pad((string) array_key_first($states), 2, '0', STR_PAD_LEFT),
+				'cnty' => str_pad((string) array_key_first($codes), 4, '0', STR_PAD_LEFT),
+				'qth' => count($places) === 1 ? (string) array_key_first($places) : '',
+			);
+		}
+		return $result;
+	}
+
+	/* Every location the newest list knowing a call gives for it: callsign => rows */
+	private function listed($calls) {
 		$batches = array();
 		foreach ($this->batches() as $b) {
 			$batches[$b->batch] = $b;
@@ -184,21 +230,7 @@ class Jccfill_model extends CI_Model {
 		foreach ($found as $callsign => $by_date) {
 			// The newest list which knows the call wins
 			krsort($by_date, SORT_STRING);
-			$rows = reset($by_date);
-			$codes = $states = $places = array();
-			foreach ($rows as $row) {
-				$codes[$row->cnty] = true;
-				$states[$row->state] = true;
-				$places[$row->location] = true;
-			}
-			if (count($codes) !== 1 || count($states) !== 1 || (string) array_key_first($codes) === '') {
-				continue;
-			}
-			$result[$callsign] = array(
-				'state' => str_pad((string) array_key_first($states), 2, '0', STR_PAD_LEFT),
-				'cnty' => str_pad((string) array_key_first($codes), 4, '0', STR_PAD_LEFT),
-				'qth' => count($places) === 1 ? (string) array_key_first($places) : '',
-			);
+			$result[$callsign] = array_values(reset($by_date));
 		}
 		return $result;
 	}

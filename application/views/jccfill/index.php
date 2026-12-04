@@ -1,13 +1,17 @@
 <?php $mic = 'https://www.tele.soumu.go.jp/musen/list?ST=1&amp;OF=2&amp;DA=0&amp;DC=3&amp;OW=AT'; ?>
 <div class="container mt-3">
 	<h2>JCC/JCG補完</h2>
-	<p>日本局のQSOで空欄になっているJCC/JCG番号(county)とQTHを入力します。<code>/</code> 付きの局は対象外で、入力済みの欄は上書きしません。数分おきに自動で実行されます。</p>
+	<p>日本局のQSOで空欄になっているJCC/JCG番号(county)とQTHを入力します。入力済みの欄は上書きしません。数分おきに自動で実行されます。</p>
+	<ul>
+		<li>QTHは、番号と一致する免許上の住所があればそれを、なければ番号が示す市区名(郡の番号は郡名まで)を入れます。</li>
+		<li><code>/</code> 付きの局には番号を自動入力しません。番号が入力済みなら、QTHだけを番号から入れます。</li>
+	</ul>
 
 	<?php foreach (($this->session->flashdata('jccfill') ?: array()) as $flash) { ?>
 		<div class="alert alert-<?php echo $flash[0]; ?> py-2"><?php echo html_escape($flash[1]); ?></div>
 	<?php } ?>
 
-	<p>取り込み済み <?php echo number_format($counts['calls']); ?> 局。対象の <?php echo number_format($counts['total']); ?> QSOのうち、番号が空欄 <?php echo number_format($counts['no_cnty']); ?> 件、QTHが空欄 <?php echo number_format($counts['no_qth']); ?> 件。</p>
+	<p>取り込み済み <?php echo number_format($counts['calls']); ?> 局。<code>/</code> の付かない局の <?php echo number_format($counts['total']); ?> QSOのうち、番号が空欄 <?php echo number_format($counts['no_cnty']); ?> 件、QTHが空欄 <?php echo number_format($counts['no_qth']); ?> 件。</p>
 
 	<div class="card mb-3">
 		<div class="card-body">
@@ -89,6 +93,6 @@
 		</table>
 	<?php } ?>
 
-	<p class="small text-muted">番号とQTHは免許上の現在の所在地に基づきます。移転や移動運用は反映されません。</p>
+	<p class="small text-muted">総務省の一覧から入れる番号とQTHは免許上の現在の所在地に基づきます。移転や移動運用は反映されません。</p>
 	<p class="small text-muted">このサービスは、総務省 電波利用ポータルのWeb-API 機能を利用して取得した情報をもとに作成しているが、サービスの内容は総務省によって保証されたものではない。</p>
 </div>

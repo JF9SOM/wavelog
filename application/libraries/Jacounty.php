@@ -43,6 +43,54 @@ class Jacounty {
 	}
 
 	/**
+	 * The place a JCC / JCG / ward number stands for, in Japanese. A county
+	 * (gun) number gives only the gun: it does not say which town.
+	 *
+	 * @return string e.g. '静岡県静岡市葵区' or '福井県丹生郡', '' if the number is unknown
+	 */
+	public function name_of($cnty) {
+		if (!preg_match('/^\d{4,6}$/', $cnty)) {
+			return '';
+		}
+		$pref = $this->pref_name(substr($cnty, 0, 2));
+		if ($pref === '') {
+			return '';
+		}
+		if (strlen($cnty) === 5) {
+			$gun = $this->load('jcg_list')[$cnty]['ja_name'] ?? '';
+			if ($gun === '') {
+				return '';
+			}
+			// Tokyo islands are listed by subprefecture, which needs no suffix
+			if (isset($this->tokyo_islands[$cnty])) {
+				return $pref . $gun;
+			}
+			// Hokkaido tells districts of one name apart in brackets
+			return $pref . preg_replace('/[(（].*$/u', '', $gun) . '郡';
+		}
+		$jcc = $this->load('jcc_list');
+		if (strlen($cnty) === 4) {
+			// 1001 is the old single number of the 23 wards of Tokyo
+			return ($cnty !== '1001' && isset($jcc[$cnty])) ? $pref . $jcc[$cnty]['ja_name'] . '市' : '';
+		}
+		// The 23 special wards are listed with the cities, not with the wards
+		if (substr($cnty, 0, 4) === '1001') {
+			return isset($jcc[$cnty]) ? $pref . $jcc[$cnty]['ja_name'] . '区' : '';
+		}
+		$city = $jcc[substr($cnty, 0, 4)]['ja_name'] ?? '';
+		$ward = $this->load('ku_list')[$cnty]['ja_name'] ?? '';
+		return ($city !== '' && $ward !== '') ? $pref . $city . '市' . $ward . '区' : '';
+	}
+
+	private function pref_name($state) {
+		$name = $this->load('pref_list')[$state]['ja_name'] ?? '';
+		if ($name === '' || $name === '北海道') {
+			return $name;
+		}
+		return $name . (($name === '東京') ? '都' : (($name === '大阪' || $name === '京都') ? '府' : '県'));
+	}
+
+	/**
 	 * @return array|null ['state' => '14', 'cnty' => '1405' or ''], null if no prefecture matched
 	 */
 	public function resolve_location($location) {
@@ -51,10 +99,7 @@ class Jacounty {
 		$rest = '';
 		foreach ($this->load('pref_list') as $code => $pref) {
 			$code = str_pad((string) $code, 2, '0', STR_PAD_LEFT);
-			$name = $pref['ja_name'];
-			if ($name !== '北海道') {
-				$name .= ($name === '東京') ? '都' : (($name === '大阪' || $name === '京都') ? '府' : '県');
-			}
+			$name = $this->pref_name($code);
 			if (strpos($location, $name) === 0) {
 				$state = $code;
 				$rest = substr($location, strlen($name));
